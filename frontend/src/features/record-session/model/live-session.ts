@@ -33,6 +33,8 @@ export interface LiveSessionInput {
   url: string;
   engine: string;
   script: ScriptMode;
+  /** Review passcode, sent only when the server asks for one. */
+  passcode?: string;
 }
 
 const MAX_RECONNECTS = 3;
@@ -116,6 +118,7 @@ export const liveSession = fromCallback<{ type: "STOP" }, LiveSessionInput, Live
         type: "start",
         engine: input.engine,
         script: input.script,
+        ...(input.passcode ? { passcode: input.passcode } : {}),
         ...(transcriptId ? { resume_transcript_id: transcriptId } : {}),
       });
     };

@@ -54,9 +54,19 @@ class Settings(BaseSettings):
     enable_tts: bool = True
     use_fake_recognizer: bool = False
     max_session_seconds: int = 600
+    # When set, live sessions on a paid engine must send this passcode (protects vendor spend in review).
     review_passcode: SecretStr | None = None
 
-    @field_validator("app_roles", "cors_origins", mode="before")
+    # Abuse and spend limits (per client IP unless noted)
+    daily_stt_minutes: int = 120  # billed Sarvam minutes per day, whole tenant; 0 = unlimited
+    rest_writes_per_minute: int = 60
+    live_starts_per_10_minutes: int = 12
+    live_sessions_per_client: int = 2
+    sarvam_keyterms: Annotated[list[str], NoDecode] = Field(
+        default_factory=list
+    )  # bias STT toward these terms
+
+    @field_validator("app_roles", "cors_origins", "sarvam_keyterms", mode="before")
     @classmethod
     def _split_csv(cls, v: object) -> object:
         if isinstance(v, str):

@@ -19,7 +19,9 @@ class SegmentFinalized(DomainEvent):
 
 @dataclass(frozen=True, kw_only=True)
 class TranscriptCompleted(DomainEvent):
-    duration_ms: int | None
+    engine: str
+    duration_ms: int | None  # total across all sessions of this transcript
+    session_ms: int | None  # this session only (usage metering)
 
 
 @dataclass(frozen=True, kw_only=True)

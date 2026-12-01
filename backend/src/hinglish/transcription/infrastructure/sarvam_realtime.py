@@ -10,6 +10,8 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import json
+import time
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack
 from typing import Any
@@ -20,6 +22,7 @@ from sarvamai.core.api_error import ApiError
 from sarvamai.types.realtime_audio_input import RealtimeAudioInput
 from sarvamai.types.realtime_end import RealtimeEnd
 from sarvamai.types.realtime_error import RealtimeError
+from sarvamai.types.realtime_ping import RealtimePing
 from sarvamai.types.realtime_session_end import RealtimeSessionEnd
 from sarvamai.types.realtime_transcript_final import RealtimeTranscriptFinal
 from sarvamai.types.realtime_transcript_partial import RealtimeTranscriptPartial
@@ -58,6 +61,7 @@ VENDOR_ERROR_CODES: dict[str, str] = {
 }
 
 CONNECT_TIMEOUT_S = 10.0
+KEEPALIVE_S = 20.0  # Sarvam closes a session after 60 s without audio (close code 1008)
 FINALIZE_TIMEOUT_S = 10.0
 
 
@@ -67,6 +71,8 @@ class SarvamRealtimeSession:
         self._stack = stack
         self._closing = False
         self._closed = False
+        self._last_sent = time.monotonic()
+        self._keepalive = asyncio.create_task(self._keep_alive())
 
     async def send_audio(self, pcm16: bytes) -> None:
         if self._closing:
@@ -74,8 +80,20 @@ class SarvamRealtimeSession:
         audio = base64.b64encode(pcm16).decode("ascii")
         try:
             await self._socket.send_realtime_audio_input(RealtimeAudioInput(audio=audio))
+            self._last_sent = time.monotonic()
         except ConnectionClosed:
             self._closing = True  # surfaced to the client through `events()`
+
+    async def _keep_alive(self) -> None:
+        """Ping when no audio has gone out for a while (client paused, reconnecting, mic muted)."""
+        while not self._closing:
+            await asyncio.sleep(KEEPALIVE_S / 4)
+            if time.monotonic() - self._last_sent >= KEEPALIVE_S and not self._closing:
+                try:
+                    await self._socket.send_realtime_ping(RealtimePing())
+                    self._last_sent = time.monotonic()
+                except ConnectionClosed:
+                    return
 
     async def close(self) -> None:
         if self._closing:
@@ -86,6 +104,7 @@ class SarvamRealtimeSession:
 
     async def abort(self) -> None:
         self._closing = True
+        self._keepalive.cancel()
         if not self._closed:
             self._closed = True
             with contextlib.suppress(Exception):
@@ -137,10 +156,20 @@ def _map_message(msg: Any) -> RecognizerEvent | None:
 class SarvamRealtimeRecognizer:
     name = "sarvam"
 
-    def __init__(self, api_key: str, *, model: str = "saaras:v4", stream_type: str = "fast") -> None:
+    def __init__(
+        self,
+        api_key: str,
+        *,
+        model: str = "saaras:v4",
+        stream_type: str = "fast",
+        keyterms: list[str] | None = None,
+    ) -> None:
         self._client = AsyncSarvamAI(api_subscription_key=api_key)
         self._model = model
         self._stream_type = stream_type
+        # Up to 50 domain terms (names, brands) to bias recognition; saaras:v4 only, 64 chars each.
+        terms = [t.strip()[:64] for t in keyterms or [] if t.strip()][:50]
+        self._keyterms = json.dumps(terms, ensure_ascii=False) if terms else None
         self.model = model  # recorded on transcripts as model_id
 
     async def open(self, config: RecognizerConfig) -> SarvamRealtimeSession:
@@ -155,6 +184,7 @@ class SarvamRealtimeRecognizer:
                         stream_type=self._stream_type,
                         encoding="linear16",
                         sample_rate=str(config.sample_rate),
+                        keyterms=self._keyterms,
                     )
                 )
         except ApiError as exc:

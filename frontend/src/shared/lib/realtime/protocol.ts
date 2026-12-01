@@ -30,7 +30,12 @@ export type ErrorCode =
   | "ENGINE_IDLE_TIMEOUT"
   | "ENGINE_ERROR"
   | "STORAGE_UNAVAILABLE"
-  | "SAVE_FAILED";
+  | "SAVE_FAILED"
+  | "PASSCODE_REQUIRED"
+  | "PASSCODE_INVALID"
+  | "RATE_LIMITED"
+  | "TOO_MANY_SESSIONS"
+  | "QUOTA_EXCEEDED";
 
 export type DoneReason = "stopped" | "limit" | "engine_closed" | "error" | "idle";
 
@@ -60,7 +65,15 @@ export type ServerMessage =
     }
   | { v: 1; type: "latency"; first_partial_ms: number }
   | { v: 1; type: "limit"; reason: "max_duration"; max_duration_s: number }
-  | { v: 1; type: "error"; code: ErrorCode; message: string; fatal: boolean; retryable: boolean }
+  | {
+      v: 1;
+      type: "error";
+      code: ErrorCode;
+      message: string;
+      fatal: boolean;
+      retryable: boolean;
+      retry_after_s?: number | null;
+    }
   | {
       v: 1;
       type: "done";

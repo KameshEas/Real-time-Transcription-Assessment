@@ -6,6 +6,9 @@ export interface Readiness {
   status: string;
   roles: string[];
   engines: string[];
+  /** Paid engines need the review passcode in `start`. */
+  passcode_required: boolean;
+  database: string;
   vendors: Record<string, boolean>;
 }
 

@@ -177,7 +177,14 @@ class Transcript(Entity):
         if duration_ms is not None:
             self._s.duration_ms = (self._s.duration_ms or 0) + duration_ms
         self._touch(now)
-        self.record(TranscriptCompleted(aggregate_id=self.id, duration_ms=self._s.duration_ms))
+        self.record(
+            TranscriptCompleted(
+                aggregate_id=self.id,
+                engine=self._s.engine.value,
+                duration_ms=self._s.duration_ms,
+                session_ms=duration_ms,
+            )
+        )
 
     def reopen_for_recording(self, *, now: datetime) -> None:
         """Resume after a dropped connection (FR-1.6): numbering continues from the last segment."""

@@ -16,6 +16,7 @@ export interface RecorderContext {
   url: string;
   engine: string;
   script: ScriptMode;
+  passcode: string;
   segments: LiveSegment[];
   partial: string;
   level: number;
@@ -35,6 +36,7 @@ export type RecorderEvent =
   | { type: "RESET" }
   | { type: "SET_SCRIPT"; script: ScriptMode }
   | { type: "SET_ENGINE"; engine: string }
+  | { type: "SET_PASSCODE"; passcode: string }
   | LiveSessionEvent;
 
 const fresh = {
@@ -53,6 +55,7 @@ const fresh = {
 const settingsEvents = {
   SET_SCRIPT: { actions: "setScript" },
   SET_ENGINE: { actions: "setEngine" },
+  SET_PASSCODE: { actions: "setPasscode" },
 } as const;
 
 export const recorderMachine = setup({
@@ -71,6 +74,9 @@ export const recorderMachine = setup({
     setEngine: assign({
       engine: ({ context, event }) => (event.type === "SET_ENGINE" ? event.engine : context.engine),
     }),
+    setPasscode: assign({
+      passcode: ({ context, event }) => (event.type === "SET_PASSCODE" ? event.passcode : context.passcode),
+    }),
   },
 }).createMachine({
   id: "recorder",
@@ -78,6 +84,7 @@ export const recorderMachine = setup({
     url: input.url,
     engine: input.engine ?? "sarvam",
     script: input.script ?? "mixed",
+    passcode: "",
     ...fresh,
   }),
   initial: "idle",
@@ -89,7 +96,12 @@ export const recorderMachine = setup({
       invoke: {
         id: "session",
         src: "liveSession",
-        input: ({ context }) => ({ url: context.url, engine: context.engine, script: context.script }),
+        input: ({ context }) => ({
+          url: context.url,
+          engine: context.engine,
+          script: context.script,
+          passcode: context.passcode || undefined,
+        }),
       },
       initial: "requestingMic",
       on: {

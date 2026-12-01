@@ -12,12 +12,20 @@ export default function Home() {
           <span lang="hi">आज की meeting शुरू करते हैं।</span>
         </p>
       </header>
-      <Link
-        href="/record"
-        className="inline-flex w-fit items-center rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/80"
-      >
-        Start a live transcription
-      </Link>
+      <div className="flex flex-wrap gap-3">
+        <Link
+          href="/record"
+          className="inline-flex w-fit items-center rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/80"
+        >
+          Start a live transcription
+        </Link>
+        <Link
+          href="/history"
+          className="inline-flex w-fit items-center rounded-lg border px-4 py-2 text-sm font-medium hover:bg-muted"
+        >
+          View history
+        </Link>
+      </div>
       <BackendStatus />
     </main>
   );

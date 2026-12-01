@@ -38,6 +38,7 @@ async def ready(request: Request) -> JSONResponse:
         "roles": s.app_roles,
         "database": database,
         "engines": sorted(getattr(request.app.state, "recognizers", {})),
+        "passcode_required": s.review_passcode is not None,
         "vendors": {
             "sarvam": s.sarvam_api_key is not None,
             "groq": s.groq_api_key is not None,

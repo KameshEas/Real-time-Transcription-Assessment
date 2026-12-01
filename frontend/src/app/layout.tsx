@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono, Noto_Sans_Devanagari } from "next/font/google";
 
+import { AppHeader } from "@/widgets/app-header";
+
 import { Providers } from "./providers";
 import "./globals.css";
 
@@ -21,7 +23,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       style={{ "--font-sans": "var(--font-latin), var(--font-deva), sans-serif" } as React.CSSProperties}
     >
       <body className="min-h-full flex flex-col">
-        <Providers>{children}</Providers>
+        <Providers>
+          <AppHeader />
+          {children}
+        </Providers>
       </body>
     </html>
   );

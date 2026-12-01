@@ -27,6 +27,8 @@ STATUS: dict[str, tuple[int, str]] = {
     "VERSION_CONFLICT": (412, "Version conflict"),
     "PRECONDITION_REQUIRED": (428, "If-Match header required"),
     "IDEMPOTENCY_KEY_REUSED": (422, "Idempotency key reused"),
+    "RATE_LIMITED": (429, "Too many requests"),
+    "QUOTA_EXCEEDED": (429, "Daily allowance used up"),
     "NOT_FOUND": (404, "Not found"),
     "METHOD_NOT_ALLOWED": (405, "Method not allowed"),
     "INTERNAL": (500, "Internal error"),

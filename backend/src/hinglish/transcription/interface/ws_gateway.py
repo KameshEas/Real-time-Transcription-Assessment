@@ -30,6 +30,7 @@ from hinglish.transcription.application.ports.speech_recognizer import (
     SpeechRecognizer,
 )
 from hinglish.transcription.domain.session_policy import SessionPolicy
+from hinglish.transcription.interface.admission import LiveGate
 from hinglish.transcription.interface.protocol_v1 import (
     DoneMsg,
     ErrorCode,
@@ -46,6 +47,7 @@ from hinglish.transcription.interface.protocol_v1 import (
     StopMsg,
     client_msg_adapter,
 )
+from hinglish.usage.api import RateRule
 
 log = structlog.get_logger()
 router = APIRouter()
@@ -69,7 +71,22 @@ async def transcribe(ws: WebSocket) -> None:
         await ws.close(code=1008, reason="origin not allowed")
         return
     await ws.accept()
-    await LiveConnection(ws, state.recognizers, state.session_policy, state.live_transcription).run()
+    s = state.settings
+    gate = LiveGate(
+        client=ws.client.host if ws.client else "unknown",
+        passcode=s.review_passcode,
+        limiter=state.rate_limiter,
+        concurrency=state.live_concurrency,
+        check_quota=state.check_quota,
+        start_rule=RateRule(limit=s.live_starts_per_10_minutes, window_s=600),
+        max_concurrent=s.live_sessions_per_client,
+    )
+    try:
+        await LiveConnection(
+            ws, state.recognizers, state.session_policy, state.live_transcription, gate
+        ).run()
+    finally:
+        gate.release()
 
 
 class LiveConnection:
@@ -79,11 +96,13 @@ class LiveConnection:
         recognizers: Mapping[str, SpeechRecognizer],
         policy: SessionPolicy,
         live: LiveTranscription,
+        gate: LiveGate,
     ) -> None:
         self.ws = ws
         self.recognizers = recognizers
         self.policy = policy
         self.live = live
+        self.gate = gate
         self.handle: LiveHandle | None = None
         self.out = OutboundBuffer(capacity=64)
         self.log = log
@@ -107,6 +126,10 @@ class LiveConnection:
             await self._fail(
                 "ENGINE_NOT_AVAILABLE", f"Engine '{start.engine}' is not available on this server."
             )
+            return
+        if (rejection := await self.gate.admit(start)) is not None:
+            self.log.info("live.rejected", code=rejection.code)
+            await self._send_and_close(rejection)
             return
         try:
             session = await recognizer.open(RecognizerConfig(script=start.script))
@@ -328,6 +351,11 @@ class LiveConnection:
     async def _fail(self, code: ErrorCode, message: str, *, retryable: bool = False) -> None:
         with contextlib.suppress(WebSocketDisconnect, RuntimeError):
             await self.ws.send_json(ErrorMsg(code=code, message=message, retryable=retryable).model_dump())
+        await self._close_socket()
+
+    async def _send_and_close(self, msg: ErrorMsg) -> None:
+        with contextlib.suppress(WebSocketDisconnect, RuntimeError):
+            await self.ws.send_json(msg.model_dump())
         await self._close_socket()
 
     async def _close_socket(self) -> None:

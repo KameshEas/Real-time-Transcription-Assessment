@@ -100,6 +100,11 @@ ErrorCode = Literal[
     "ENGINE_ERROR",
     "STORAGE_UNAVAILABLE",
     "SAVE_FAILED",
+    "PASSCODE_REQUIRED",
+    "PASSCODE_INVALID",
+    "RATE_LIMITED",
+    "TOO_MANY_SESSIONS",
+    "QUOTA_EXCEEDED",
 ]
 
 
@@ -109,6 +114,7 @@ class ErrorMsg(_Msg):
     message: str
     fatal: bool = True
     retryable: bool = False
+    retry_after_s: int | None = None
 
 
 class DoneMsg(_Msg):

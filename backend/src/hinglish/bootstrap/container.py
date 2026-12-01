@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from hinglish.bootstrap.settings import Settings
 from hinglish.linguistics.api import tag_words
+from hinglish.messaging.relay import MemoryOutboxSource, OutboxRelay, OutboxSource, SqlOutboxSource
 from hinglish.platform.database import create_engine, session_factory
 from hinglish.platform.idempotency import IdempotencyStore, MemoryIdempotencyStore, SqlIdempotencyStore
 from hinglish.shared_kernel import Clock, SystemClock
@@ -29,6 +30,16 @@ from hinglish.transcripts.infrastructure.memory import (
     MemoryUnitOfWork,
 )
 from hinglish.transcripts.infrastructure.sql import SqlTranscriptReadModel, SqlUnitOfWork, ping
+from hinglish.usage.api import (
+    CheckSttQuota,
+    ConcurrencyGuard,
+    RateLimiter,
+    RecordSttUsage,
+    SttQuotaPolicy,
+    UsageRepository,
+)
+from hinglish.usage.infrastructure.rate_limit_memory import MemoryConcurrencyGuard, MemoryRateLimiter
+from hinglish.usage.infrastructure.repositories import MemoryUsageRepository, SqlUsageRepository
 
 
 class ConfigurationError(RuntimeError):
@@ -43,6 +54,11 @@ class Container:
     transcripts: TranscriptsModule
     live_transcription: LiveTranscription
     idempotency: IdempotencyStore
+    usage: UsageRepository
+    check_quota: CheckSttQuota
+    rate_limiter: RateLimiter
+    live_concurrency: ConcurrencyGuard
+    outbox_relay: OutboxRelay
     recognizers: dict[str, SpeechRecognizer] = field(default_factory=dict)
     engine: AsyncEngine | None = None
     db_ping: Callable[[], Awaitable[None]] | None = None
@@ -60,6 +76,7 @@ def build_recognizers(settings: Settings) -> dict[str, SpeechRecognizer]:
             settings.sarvam_api_key.get_secret_value(),
             model=settings.sarvam_stt_model,
             stream_type=settings.sarvam_stream_type,
+            keyterms=settings.sarvam_keyterms,
         )
     if settings.use_fake_recognizer or settings.app_env != "production":
         recognizers["fake"] = FakeRecognizer()
@@ -72,6 +89,8 @@ def build_container(settings: Settings) -> Container:
     db_ping = None
     live_sessions: LiveSessionRepository
     idempotency: IdempotencyStore
+    usage: UsageRepository
+    outbox: OutboxSource
 
     if settings.persistence_backend == "postgres":
         if settings.database_url is None:
@@ -89,6 +108,8 @@ def build_container(settings: Settings) -> Container:
         )
         live_sessions = SqlLiveSessionRepository(sessions)
         idempotency = SqlIdempotencyStore(sessions)
+        usage = SqlUsageRepository(sessions)
+        outbox = SqlOutboxSource(sessions)
 
         async def _ping() -> None:
             await ping(sessions)
@@ -104,6 +125,10 @@ def build_container(settings: Settings) -> Container:
         )
         live_sessions = MemoryLiveSessionRepository()
         idempotency = MemoryIdempotencyStore()
+        usage = MemoryUsageRepository()
+        outbox = MemoryOutboxSource(store.outbox)  # type: ignore[arg-type]
+
+    relay = OutboxRelay(outbox, {"TranscriptCompleted": [RecordSttUsage(usage)]})
 
     return Container(
         settings=settings,
@@ -112,6 +137,13 @@ def build_container(settings: Settings) -> Container:
         transcripts=transcripts,
         live_transcription=LiveTranscription(transcripts, live_sessions, clock),
         idempotency=idempotency,
+        usage=usage,
+        check_quota=CheckSttQuota(
+            usage, SttQuotaPolicy(daily_seconds=settings.daily_stt_minutes * 60), clock
+        ),
+        rate_limiter=MemoryRateLimiter(),
+        live_concurrency=MemoryConcurrencyGuard(),
+        outbox_relay=relay,
         recognizers=build_recognizers(settings),
         engine=engine,
         db_ping=db_ping,

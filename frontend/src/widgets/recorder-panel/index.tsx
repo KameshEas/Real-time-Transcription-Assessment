@@ -2,6 +2,7 @@
 
 import { useMachine } from "@xstate/react";
 import { Mic, Square, RotateCcw, Loader2 } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useMemo, useRef } from "react";
 
 import { segmentLang } from "@/entities/segment";
@@ -10,6 +11,8 @@ import { useReadiness } from "@/shared/api/health";
 import { WS_URL } from "@/shared/config/env";
 import { Button } from "@/shared/ui/button";
 import { LevelMeter } from "@/shared/ui/level-meter";
+
+const PASSCODE_KEY = "hinglish.review-passcode";
 
 const DONE_TEXT: Record<NonNullable<RecorderContext["doneReason"]>, string> = {
   stopped: "Recording finished.",
@@ -24,6 +27,17 @@ export function RecorderPanel() {
   const ctx = state.context;
   const readiness = useReadiness();
   const engines = useMemo(() => readiness.data?.engines ?? [], [readiness.data]);
+  const needsPasscode = Boolean(readiness.data?.passcode_required) && ctx.engine !== "fake";
+
+  // Keep the review passcode for this tab only (read after mount: no storage access during prerender).
+  useEffect(() => {
+    const saved = sessionStorage.getItem(PASSCODE_KEY);
+    if (saved) send({ type: "SET_PASSCODE", passcode: saved });
+  }, [send]);
+  const setPasscode = (passcode: string) => {
+    sessionStorage.setItem(PASSCODE_KEY, passcode);
+    send({ type: "SET_PASSCODE", passcode });
+  };
 
   const active = state.matches("active");
   const streaming = state.matches({ active: "streaming" });
@@ -34,6 +48,20 @@ export function RecorderPanel() {
   useEffect(() => {
     if (engines.length && !engines.includes(ctx.engine)) send({ type: "SET_ENGINE", engine: engines[0] });
   }, [engines, ctx.engine, send]);
+
+  // FR-1.1: Space starts and stops recording, unless the user is typing or on another control.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || e.repeat) return;
+      const el = e.target as HTMLElement | null;
+      if (el?.closest("input, textarea, select, button, a, [contenteditable=true]")) return;
+      e.preventDefault();
+      if (state.matches({ active: "streaming" }) || state.matches({ active: "reconnecting" })) send({ type: "STOP" });
+      else if (state.matches("idle") || state.matches("done") || state.matches("error")) send({ type: "START" });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [state, send]);
 
   const transcriptEnd = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -78,6 +106,21 @@ export function RecorderPanel() {
                 </option>
               ))}
             </select>
+          </label>
+        )}
+
+        {needsPasscode && (
+          <label className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="font-medium">Review passcode</span>
+            <input
+              type="password"
+              autoComplete="off"
+              className="h-8 rounded-md border bg-background px-2"
+              value={ctx.passcode}
+              onChange={(e) => setPasscode(e.target.value)}
+              disabled={active}
+            />
+            <span className="text-xs text-muted-foreground">Needed for live transcription on this server.</span>
           </label>
         )}
 
@@ -157,7 +200,10 @@ export function RecorderPanel() {
 
       {state.matches("done") && ctx.transcriptId && ctx.segments.length > 0 && (
         <p className="text-sm text-muted-foreground" role="status">
-          Saved {ctx.segments.filter((s) => s.seq !== null).length} of {ctx.segments.length} sentences to History.
+          Saved {ctx.segments.filter((s) => s.seq !== null).length} of {ctx.segments.length} sentences.{" "}
+          <Link href={`/history/${ctx.transcriptId}`} className="font-medium text-foreground underline underline-offset-4">
+            Open transcript
+          </Link>
         </p>
       )}
 

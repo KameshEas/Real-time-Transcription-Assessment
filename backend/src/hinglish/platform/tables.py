@@ -129,6 +129,7 @@ usage_records = Table(
     Column("kind", String(20), nullable=False),
     Column("quantity", Numeric(12, 2), nullable=False),
     Column("session_id", UUID(as_uuid=True)),
+    Column("source_event_id", BigInteger, unique=True),  # outbox message id: idempotent metering
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
 )
 

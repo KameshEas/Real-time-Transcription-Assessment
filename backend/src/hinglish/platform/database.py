@@ -2,8 +2,10 @@
 
 Accepts connection strings as providers hand them out (Supabase, Neon, local):
 - `postgres://` / `postgresql://` are switched to the asyncpg driver
-- `sslmode=require|verify-*` becomes asyncpg's `ssl` argument (asyncpg ignores libpq's `sslmode`)
-- remote hosts default to SSL; localhost does not
+- `sslmode=...` becomes asyncpg's `ssl` argument (asyncpg ignores libpq's `sslmode`); add
+  `?sslmode=require` to refuse unencrypted connections
+- without `sslmode`, remote hosts use `prefer`: SSL when the server offers it (managed Supabase, Neon),
+  plain otherwise (e.g. a self-hosted server without TLS); localhost uses no SSL
 - PgBouncer transaction pooling (Supabase port 6543) can't keep prepared statements, so the statement
   cache is disabled and statement names are made unique per execution
 """
@@ -43,10 +45,10 @@ def normalize_url(raw: str) -> tuple[URL, dict[str, Any], bool]:
     url = url.set(query=query)
 
     connect_args: dict[str, Any] = {}
-    if isinstance(sslmode, str) and sslmode in ("require", "verify-ca", "verify-full"):
-        connect_args["ssl"] = "require" if sslmode == "require" else True
+    if isinstance(sslmode, str) and sslmode in ("allow", "prefer", "require", "verify-ca", "verify-full"):
+        connect_args["ssl"] = sslmode
     elif sslmode != "disable" and (url.host or "localhost") not in LOCAL_HOSTS:
-        connect_args["ssl"] = "require"
+        connect_args["ssl"] = "prefer"
 
     pooled = url.port == TRANSACTION_POOLER_PORT
     if pooled:

@@ -95,6 +95,36 @@ Protocol v1 (all JSON carries `"v": 1`; audio is binary):
 
 Without a Sarvam key (or in tests), the `fake` engine returns a scripted transcript so the full flow still runs.
 
+## Dashboard
+
+- **History** (`/history`): newest first, 20 per page with *Load more*, full-text search, source and date
+  filters, and loading, empty, no-results and error states. *New note* creates a transcript from pasted text.
+  Deleting removes the row at once and shows a 5-second **Undo**.
+- **Detail** (`/history/{id}`): edit the title or any segment in place (Enter / Ctrl+Enter to save, Esc to cancel),
+  per-segment language badges, an optional per-word Hindi/English highlight, `.txt` export, delete with undo, and
+  *Delete permanently* behind a confirmation. If someone else saved first, the edit is refused (HTTP 412), the latest
+  version is loaded and the user is asked to redo it.
+- **Record** (`/record`): press Space to start or stop; when a recording ends, *Open transcript* links to it.
+
+## Limits and spend protection
+
+| Setting | Default | What it does |
+|---|---|---|
+| `REVIEW_PASSCODE` | unset | When set, live sessions on Sarvam require it; the record page asks for it |
+| `DAILY_STT_MINUTES` | 120 | Billed Sarvam minutes per day for the whole app (`0` = unlimited) |
+| `LIVE_STARTS_PER_10_MINUTES` | 12 | Live sessions a client IP may start per 10 minutes |
+| `LIVE_SESSIONS_PER_CLIENT` | 2 | Live sessions a client IP may run at once |
+| `REST_WRITES_PER_MINUTE` | 60 | POST/PATCH/DELETE per client IP per minute (429 + `Retry-After`) |
+
+All checks run before a Sarvam session is opened, so a rejected request costs nothing. Usage is metered from the
+transactional outbox: when a live transcript completes, the worker records its billed seconds, once per event even
+if the event is delivered twice. Limits are in-process (one instance); the rate-limiter port is ready for Redis.
+
+## Background worker
+
+The outbox relay runs inside the web process when `APP_ROLES` includes `worker` (the default). To scale out, run it
+separately with `APP_ROLES=worker python -m hinglish.worker` (Postgres only); several copies can run at once.
+
 ## Scaling topology
 
 `docker compose --profile scale up` adds Redis and a separate worker container (`APP_ROLES=worker`) to show the Stage 1 setup.
