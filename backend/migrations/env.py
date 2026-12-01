@@ -49,8 +49,14 @@ def run_migrations_offline() -> None:
 
 def do_run_migrations(connection: Connection) -> None:
     _, schema = _url_and_schema()
-    if schema:
-        connection.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{schema}"'))
+    # Postgres checks the CREATE privilege before IF NOT EXISTS, so skip the statement when the schema is
+    # already there (managed hosts like Supabase let only the admin role create schemas).
+    exists = (
+        schema
+        and connection.execute(text("SELECT 1 FROM pg_namespace WHERE nspname = :s"), {"s": schema}).scalar()
+    )
+    if schema and not exists:
+        connection.execute(text(f'CREATE SCHEMA "{schema}"'))
         connection.commit()
     context.configure(connection=connection, target_metadata=target_metadata, version_table_schema=schema)
     with context.begin_transaction():
